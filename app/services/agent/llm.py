@@ -241,6 +241,19 @@ _RATE_LIMIT_MARKERS = (
 )
 
 
+# How Groq reports a reply it couldn't accept as a tool call. It documents 400 and 422 for
+# this, with differing codes and wording, so the status decides.
+_BAD_OUTPUT_STATUSES = frozenset({400, 422})
+
+
+def is_rejected_output(exc: BaseException, provider: str) -> bool:
+    """The provider refused the model's own output. Worth a retry, unlike other errors."""
+    if provider != "groq":
+        return False
+    status = getattr(exc, "status_code", None)
+    return status in _BAD_OUTPUT_STATUSES or "tool_use_failed" in str(exc)
+
+
 def is_rate_limit(exc: BaseException) -> bool:
     text = f"{type(exc).__name__} {exc}".lower()
     return any(marker in text for marker in _RATE_LIMIT_MARKERS)
@@ -296,6 +309,10 @@ class LangChainLLM:
             tier: provider_of(spec) in LOCAL_PROVIDERS
             for tier, spec in (("cheap", settings.cheap_model), ("strong", settings.strong_model))
         }
+        self._providers = {
+            "cheap": provider_of(settings.cheap_model),
+            "strong": provider_of(settings.strong_model),
+        }
         self._models = {
             tier: get_model(tier, settings, max_tokens=MAX_OUTPUT_TOKENS[tier])
             for tier in ("cheap", "strong")
@@ -317,15 +334,23 @@ class LangChainLLM:
         try:
             out = runnable.invoke(messages, config={"run_name": run_name})
         except Exception as exc:
-            if is_rate_limit(exc):
-                # generic message: provider errors are never echoed verbatim
-                raise RateLimited(f"{tier} model rate-limited or out of quota") from None
-            if "tool_use_failed" in str(exc):
-                # Groq validates the tool call itself and answers 400: same as output that
-                # fails our own validation, so the caller's retry applies
+            # first: a rejected reply is quoted in the error, and may itself say "429" or "quota"
+            if is_rejected_output(exc, self._providers[tier]):
+                # code and type only: the message quotes the model's text
+                log.warning(
+                    "provider_rejected_output",
+                    extra={
+                        "status_code": getattr(exc, "status_code", None),
+                        "code": str(getattr(exc, "code", None))[:60],
+                        "error_type": str(getattr(exc, "type", None))[:60],
+                    },
+                )
                 raise InvalidModelOutput(
                     f"{schema.__name__} output rejected: it did not match the required fields"
                 ) from None
+            if is_rate_limit(exc):
+                # generic message: provider errors are never echoed verbatim
+                raise RateLimited(f"{tier} model rate-limited or out of quota") from None
             raise
         parsed = out.get("parsed") if isinstance(out, dict) else None
         error = out.get("parsing_error") if isinstance(out, dict) else "no output"

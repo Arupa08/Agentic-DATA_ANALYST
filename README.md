@@ -47,7 +47,8 @@ The critic checks each step with deterministic rules (errors, empty or capped re
 NULL-dominated or implausible values, rates outside 0-100%, SQL that filters one region
 spelling when the schema has two) and optionally a model check. A failed check sends the
 abandoned plan and the reason back to the planner, at most 3 times; a repeated plan is
-rejected in code. If the budget runs out, the answer explains what was tried and gives no
+rejected in code. Figures in the written answer are checked against the results too, because a
+model can miscopy a verified number. If the budget runs out, the answer explains what was tried and gives no
 unverified number.
 
 ## Quick start

@@ -76,7 +76,10 @@ class NodeRecorder(BaseCallbackHandler):
         self, serialized: dict[str, Any] | None, inputs: Any, *, run_id: UUID, **kwargs: Any
     ) -> None:
         name = kwargs.get("name")
-        if name in NODE_LABELS:
+        # the model call inside a node carries the node's name too; only LangGraph's own
+        # node runs have a "graph:step:N" tag
+        is_node = any(tag.startswith("graph:step:") for tag in kwargs.get("tags") or ())
+        if name in NODE_LABELS and is_node:
             with self._lock:
                 self._events.append(NodeEvent(name, time.monotonic()))
 

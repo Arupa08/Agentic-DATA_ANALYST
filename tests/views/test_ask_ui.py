@@ -34,7 +34,9 @@ def _settings(**kw: Any) -> Settings:
 def test_recorder_keeps_only_graph_nodes() -> None:
     rec = support.NodeRecorder()
     for name in ("nl_agent", "planner", "RunnableSequence", "executor", "critic", "synthesizer"):
-        rec.on_chain_start({}, {}, run_id=None, name=name)  # type: ignore[arg-type]
+        rec.on_chain_start({}, {}, run_id=None, name=name, tags=["graph:step:1"])  # type: ignore[arg-type]
+        # the model call inside the node has the same name: not another step
+        rec.on_chain_start({}, {}, run_id=None, name=name, tags=["seq:step:1"])  # type: ignore[arg-type]
     assert [e.node for e in rec.events] == ["planner", "executor", "critic", "synthesizer"]
 
 

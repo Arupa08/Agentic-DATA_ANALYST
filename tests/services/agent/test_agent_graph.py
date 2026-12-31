@@ -204,8 +204,16 @@ def test_cost_cap_stops_further_model_calls(shop_db_path: Path) -> None:
     assert r.cost_usd == pytest.approx(0.25)
 
 
-def test_synthesis_rejection_fails_gracefully(shop_db_path: Path) -> None:
-    llm = ScriptedLLM([sql_plan(), InvalidModelOutput("bad synthesis")])
+def test_unusable_synthesis_shows_the_verified_result(shop_db_path: Path) -> None:
+    bad = InvalidModelOutput("bad synthesis")
+    llm = ScriptedLLM([sql_plan(), bad, bad])
+    r = Agent(make_deps(shop_db_path, llm)).ask("Revenue in Q3 2025?")
+    assert r.status == "answered" and "1,783,489.61" in r.answer
+    assert len(r.sql) == 1 and r.steps[0].ok
+
+
+def test_synthesis_crash_fails_gracefully(shop_db_path: Path) -> None:
+    llm = ScriptedLLM([sql_plan(), RuntimeError("provider detail")])
     r = Agent(make_deps(shop_db_path, llm)).ask("Revenue in Q3 2025?")
     assert r.status == "failed" and r.answer == ERROR_ANSWER
     # what did run is still reported, so the failure is traceable

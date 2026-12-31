@@ -73,7 +73,8 @@ flowchart TB
 4. The executor runs one step through a fixed tool. The critic checks the result.
 5. On a failure, the planner gets every earlier attempt and the reason, and must produce a
    different plan. On success, the next step runs.
-6. The synthesizer writes the answer from step results. Code attaches SQL, charts and sources.
+6. The synthesizer writes the answer from step results. Code checks every figure in it against
+   those results, and attaches SQL, charts and sources.
 7. The output guard masks emails and key-shaped strings, then the response is returned.
 
 ### Layers
@@ -138,6 +139,13 @@ results, NULL-dominated columns, impossible rates or counts, and SQL that filter
 spelling of a region when the schema has two. Only a step that passes gets a model check.
 Repeating a failed plan is blocked by comparing plan fingerprints in code, so the loop can't
 retry the same broken call.
+
+**Number check.** A model can still miscopy a verified number: the first answer on the hosted
+demo turned 1,783,489.61 into $1,178,489.61. `number_check.py` compares each figure in the
+answer with the results, allowing rounding, units and simple arithmetic. A mismatch gets one
+corrected try; after that, code shows the result itself instead of the model's text. Replayed
+over the 39 distinct answers stored in the main eval reports, it raised no false alarm. It
+doesn't check whole numbers up to 10, years or dates, or whether a figure is described correctly.
 
 **Stopping.** At most 3 replans, 15 tool calls and $0.25 per question. When the budget runs
 out, a fixed template lists what was tried. No model writes that message, so an unverified

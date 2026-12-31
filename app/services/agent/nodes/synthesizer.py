@@ -1,14 +1,21 @@
 """Synthesizer (strong tier): writes the answer from step results. SQL citations and
-charts are attached by code from what actually ran, never re-typed by the model."""
+charts are attached by code from what actually ran, never re-typed by the model.
+
+Every figure the model writes is checked against those results. It gets one corrected try;
+after that, code shows the verified result itself instead of the model's text.
+"""
 
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from app.models.state import AgentState, Attempt, NodeFn, Plan, StepResult, SynthesisOutput
 from app.services.agent.deps import AgentDeps
+from app.services.agent.llm import BudgetExceeded, InvalidModelOutput, RateLimited
+from app.services.agent.number_check import evidence_values, unsupported_figures
 from app.services.agent.prompts import render
 from app.services.safety.untrusted import UNTRUSTED_POLICY, neutralize
 
@@ -61,6 +68,84 @@ def exhausted_answer(attempts: list[Attempt]) -> str:
     return "\n".join(lines)
 
 
+FALLBACK_ROWS = 12
+FALLBACK_CAVEAT = (
+    "The written summary didn't match the checked result, so this is the result itself."
+)
+
+
+def _cell(value: Any) -> str:
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return f"{value:,}"
+    return "none" if value is None else str(value)
+
+
+def verified_result(results: dict[int, StepResult]) -> SynthesisOutput | None:
+    """Deterministic: the last checked result as text. None if no step returned data."""
+    for step_id in sorted(results, reverse=True):
+        res = results[step_id]
+        columns: list[Any] = res.columns
+        rows: list[Any] = res.rows
+        if not res.ok or res.tool not in ("sql", "python"):
+            continue
+        if isinstance(res.value, dict) and "columns" in res.value and "rows" in res.value:
+            columns, rows = res.value["columns"], res.value["rows"]
+        elif res.value is not None:
+            columns, rows = ["result"], [[res.value]]
+        if not rows:
+            continue
+        lines = ["Here is the checked result, straight from the data:"]
+        for row in rows[:FALLBACK_ROWS]:
+            cells = zip(columns, row, strict=False)
+            lines.append("- " + ", ".join(f"{name}: {_cell(v)}" for name, v in cells))
+        if len(rows) > FALLBACK_ROWS:
+            lines.append(f"(first {FALLBACK_ROWS} of {len(rows)} rows)")
+        return SynthesisOutput(answer="\n".join(lines)[:4_000], caveats=[FALLBACK_CAVEAT])
+    return None
+
+
+def write_answer(
+    deps: AgentDeps, question: str, plan: Plan, results: dict[int, StepResult]
+) -> SynthesisOutput:
+    messages = synthesis_messages(question, plan, results)
+    evidence = evidence_values(question, plan, results.values())
+    failure: Exception = InvalidModelOutput("answer figures don't match the results")
+    for attempt in range(2):
+        try:
+            out = deps.llm.structured(
+                "strong",
+                SynthesisOutput,
+                messages,
+                run_name="synthesizer" if attempt == 0 else "synthesizer_retry",
+                text_field="answer",  # the answer is display text; citations come from code
+            )
+        except InvalidModelOutput as exc:
+            log.warning("synthesis_rejected", extra={"reason": "invalid_output"})
+            failure = exc
+            continue
+        except (BudgetExceeded, RateLimited):
+            if attempt == 0:
+                raise
+            break  # the results are already verified: show them rather than nothing
+        wrong = unsupported_figures(out.answer, evidence)
+        if not wrong:
+            kept = [c for c in out.caveats if not unsupported_figures(c, evidence)]
+            return out.model_copy(update={"caveats": kept})
+        log.warning("synthesis_rejected", extra={"reason": "figures", "count": len(wrong)})
+        messages = [
+            *messages,
+            HumanMessage(
+                f"Your answer was rejected: these figures are not in the step results: "
+                f"{', '.join(wrong[:10])}. Write it again, copying every figure digit for digit."
+            ),
+        ]
+    shown = verified_result(results)
+    if shown is None:
+        raise failure
+    log.warning("synthesis_fallback")
+    return shown
+
+
 def make_synthesizer(deps: AgentDeps) -> NodeFn:
     def synthesizer(state: AgentState) -> AgentState:
         plan = state.get("plan")
@@ -79,14 +164,7 @@ def make_synthesizer(deps: AgentDeps) -> NodeFn:
             # the critic rejected a step and the replan budget is spent
             answer = exhausted_answer(state.get("attempts", []))
             return {"synthesis": SynthesisOutput(answer=answer), "status": "retries_exhausted"}
-        results = state.get("results", {})
-        out = deps.llm.structured(
-            "strong",
-            SynthesisOutput,
-            synthesis_messages(state["question"], plan, results),
-            run_name="synthesizer",
-            text_field="answer",  # the answer is display text; citations come from code
-        )
+        out = write_answer(deps, state["question"], plan, state.get("results", {}))
         log.info("synthesis_done", extra={"replans": state.get("retry_count", 0)})
         return {"synthesis": out, "status": "answered"}
 

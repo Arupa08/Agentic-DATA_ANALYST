@@ -344,5 +344,47 @@ def test_groq_errors_are_mapped(provider_error: str, raised: type[Exception]) ->
     assert "DROP" not in str(exc.value)  # the provider's text is not passed on
 
 
+@pytest.mark.parametrize(
+    ("status", "raised"),
+    [(400, InvalidModelOutput), (422, InvalidModelOutput), (429, RateLimited)],
+)
+def test_groq_rejected_replies_are_retryable_whatever_their_code(
+    status: int, raised: type[Exception], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Groq words a rejected tool call in several ways; the agent must retry, not crash."""
+    import httpx
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        error = {
+            "message": "Parsing failed near quota 429 DROP TABLE",
+            "type": "invalid_request_error",
+            "code": "output_parse_failed",
+        }
+        return httpx.Response(status, json={"error": error})
+
+    llm = LangChainLLM(Settings(**GROQ, groq_api_key="gsk_test", llm_max_retries=0))
+    model: Any = llm._models["cheap"]
+    model.client._client._client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(raised) as exc:
+        llm.structured("cheap", SynthesisOutput, [HumanMessage("hi")], run_name="t")
+    assert "DROP" not in str(exc.value) and "DROP" not in caplog.text
+    if status != 429:
+        (record,) = [r for r in caplog.records if r.msg == "provider_rejected_output"]
+        assert vars(record)["code"] == "output_parse_failed"
+
+
+def test_other_providers_400s_are_not_treated_as_model_output() -> None:
+    class BadRequest(_Raising):
+        def invoke(self, *_: Any, **__: Any) -> Any:
+            exc = RuntimeError("400 bad schema")
+            exc.status_code = 400  # type: ignore[attr-defined]
+            raise exc
+
+    llm = LangChainLLM(Settings(**GEMINI, google_api_key="k"))
+    llm._models["cheap"] = BadRequest()  # type: ignore[assignment]
+    with pytest.raises(RuntimeError, match="400 bad schema"):
+        llm.structured("cheap", SynthesisOutput, [], run_name="t")
+
+
 def test_groq_prices_are_known() -> None:
     assert estimate_cost("openai/gpt-oss-120b", 1_000_000, 1_000_000) == pytest.approx(1.04)

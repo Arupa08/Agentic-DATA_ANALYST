@@ -44,6 +44,8 @@ Build plan: 8 phases. **Done: Phases 0–7** (not yet hosted, demo video not rec
   Their tests are skipped on Windows and first run in Linux CI.
 - Graph code in `app/services/agent/`: `graph.py` (wiring + `Agent.ask`), `nodes/`, prompts versioned in `prompts/*_v1.md`.
   Bump `PROMPT_VERSION` for prompt changes that should be compared in evals.
+- `app/services/agent/number_check.py` compares every figure in the answer with the results (one retry, then the verified
+  result is shown by code). Keep it lenient; replay stored eval answers before tightening it.
 - Local models: provider `ollama` (no key, $0; `OLLAMA_NUM_CTX` must be set, Ollama's default silently truncates).
   Use tool calling, not Ollama's schema grammar (it made the 4B model loop until its token cap). Small models often
   reply with JSON in the message body: accepted for local providers only, still strictly validated. Only the
