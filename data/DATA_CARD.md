@@ -21,7 +21,7 @@ make profile    # or: uv run python -m data.profile
 | Content hash | `5a3e1d4ccb2d5dfc06d4b70655b39b2f10fe97ed9b1a9a75cf304361d2a8d162` |
 
 The hash covers row content, not file bytes, and is checked by
-`tests/test_data.py::test_same_seed_same_content`. It is stable for a given lockfile
+`tests/data/test_data.py::test_same_seed_same_content`. It is stable for a given lockfile
 on a given platform. If a NumPy or Faker upgrade changes it, regenerate, re-run the
 profile and update the numbers in this card **and** the eval ground truth together.
 

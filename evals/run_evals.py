@@ -4,6 +4,7 @@
     uv run python -m evals.run_evals --ids multi_01 --runs 1       # quick check
     uv run python -m evals.run_evals --routing all-strong --label all-strong
     uv run python -m evals.run_evals --no-glossary --label no-glossary
+    uv run python -m evals.run_evals --rag --label rag             # with knowledge retrieval
     uv run python -m evals.run_evals --holdout --label holdout     # phase ends only
 
 Writes evals/reports/<date>_<label>.json and .md. Compare two reports with
@@ -24,14 +25,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-from agent import AGENT_REVISION
-from agent.config import Settings, get_settings
-from agent.deps import build_deps
-from agent.graph import Agent
-from agent.llm import LangChainLLM, RateLimited, StructuredLLM
-from agent.logging_setup import configure_logging
-from agent.prompts import PROMPT_VERSION
-from agent.safety.sandbox import warm_up
+from app.services.agent import AGENT_REVISION
+from app.services.agent.config import Settings, get_settings
+from app.services.agent.deps import build_deps
+from app.services.agent.graph import Agent
+from app.services.agent.llm import LangChainLLM, RateLimited, StructuredLLM
+from app.services.agent.logging_setup import configure_logging
+from app.services.agent.prompts import PROMPT_VERSION
+from app.services.safety.sandbox import warm_up
 from evals.grade import RunGrade, grade_run
 from evals.models import CATEGORY_COUNTS, EvalCase, load_cases
 from evals.progress import ProgressLog
@@ -67,8 +68,10 @@ def file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def configure(base: Settings, *, routing: Routing, glossary: bool, critic_llm: bool) -> Settings:
-    update: dict[str, Any] = {"use_glossary": glossary, "critic_llm": critic_llm}
+def configure(
+    base: Settings, *, routing: Routing, glossary: bool, critic_llm: bool, rag: bool = False
+) -> Settings:
+    update: dict[str, Any] = {"use_glossary": glossary, "critic_llm": critic_llm, "use_rag": rag}
     if routing == "all-strong":
         update["cheap_model"] = base.strong_model
     elif routing == "all-cheap":
@@ -196,6 +199,7 @@ def main() -> None:
         "--routing", choices=["cheap+strong", "all-strong", "all-cheap"], default="cheap+strong"
     )
     parser.add_argument("--no-glossary", action="store_true")
+    parser.add_argument("--rag", action="store_true", help="retrieve knowledge notes")
     parser.add_argument("--no-critic-llm", action="store_true")
     parser.add_argument("--holdout", action="store_true", help="held-out set (phase ends only)")
     parser.add_argument("--label", default="run")
@@ -206,6 +210,7 @@ def main() -> None:
         routing=args.routing,
         glossary=not args.no_glossary,
         critic_llm=not args.no_critic_llm,
+        rag=args.rag or get_settings().use_rag,
     )
     if not settings.db_path.exists():
         sys.exit(f"{settings.db_path} not found; run `make data` first")
@@ -230,6 +235,7 @@ def main() -> None:
         "models": {"cheap": settings.cheap_model, "strong": settings.strong_model},
         "routing": args.routing,
         "use_glossary": settings.use_glossary,
+        "use_rag": settings.use_rag,
         "critic_llm": settings.critic_llm,
         "runs_per_case": args.runs,
         "holdout": args.holdout,

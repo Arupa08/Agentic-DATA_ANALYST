@@ -1,4 +1,4 @@
-.PHONY: install data profile evals-verify evals evals-routing dashboard api up test lint format typecheck security check hello
+.PHONY: install data profile evals-verify evals evals-routing evals-retrieval dashboard api up test lint format typecheck security check hello
 
 install:            ## install deps from the lockfile + git hooks
 	uv sync --locked
@@ -19,11 +19,14 @@ evals:              ## live: all 30 cases x3, graded, report in evals/reports/ (
 evals-routing:      ## live: the all-strong arm of the routing experiment
 	uv run python -m evals.run_evals --routing all-strong --label all-strong
 
+evals-retrieval:    ## offline: do the right knowledge notes come back? fails below the gate
+	uv run python -m evals.retrieval --check
+
 dashboard:          ## demo UI (ask the agent + eval results) at http://localhost:8501
-	uv run --group ui streamlit run ui/app.py
+	uv run --group ui streamlit run app/views/streamlit_app.py
 
 api:                ## HTTP API at http://localhost:8000 (docs at /docs)
-	uv run uvicorn api.main:app --port 8000
+	uv run uvicorn app.controllers.api:app --port 8000
 
 up:                 ## API + UI in Docker (UI on http://localhost:8501)
 	docker compose up --build
@@ -43,7 +46,7 @@ typecheck:
 	uv run mypy
 
 security:           ## code + dependency security scans (secret scan runs in pre-commit / CI)
-	uv run bandit -q -c pyproject.toml -r agent api data evals scripts ui
+	uv run bandit -q -c pyproject.toml -r app data evals scripts
 	mkdir -p .cache
 	uv export --locked --no-hashes --no-emit-project --format requirements-txt -o .cache/requirements.txt
 	uv run pip-audit --strict -r .cache/requirements.txt

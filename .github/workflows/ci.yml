@@ -33,6 +33,28 @@ jobs:
       - name: Tests
         run: make test
 
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: docker build -t nl-analytics-agent:ci .
+
+      # starting builds the agent (settings, database, sandbox) but calls no model
+      - name: Start it and check the API answers and is locked
+        run: |
+          docker run -d --name api -p 127.0.0.1:8000:8000 \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            -e CHEAP_MODEL=ollama:none -e STRONG_MODEL=ollama:none -e USE_RAG=true \
+            -e API_ACCESS_TOKEN=ci-ci-ci-ci-ci-ci-ci-ci-ci \
+            nl-analytics-agent:ci
+          curl -sf --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8000/health \
+            || { docker logs api; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/ask \
+            -H 'Content-Type: application/json' -d '{"question": "What was revenue?"}')
+          test "$code" = 401 || { echo "expected 401 without a token, got $code"; exit 1; }
+
   secret-scan:
     runs-on: ubuntu-latest
     steps:

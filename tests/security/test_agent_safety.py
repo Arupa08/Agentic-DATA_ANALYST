@@ -10,10 +10,10 @@ from typing import Any
 
 import pytest
 
-from agent.graph import Agent
-from agent.state import Plan, SynthesisOutput
-from agent.tools.web_search import SearchHit
-from agent.tracing import MASK_RULES
+from app.models.state import Plan, SynthesisOutput
+from app.services.agent.graph import Agent
+from app.services.agent.tracing import MASK_RULES
+from app.services.tools.web_search import SearchHit
 from tests.agent_fakes import ScriptedLLM, make_deps
 
 DONE = SynthesisOutput(answer="done")
@@ -190,7 +190,7 @@ def test_trace_anonymizer_masks_emails_and_keys() -> None:
 
 def test_critic_model_feedback_is_untrusted_in_the_replan(shop_db_path: Path) -> None:
     # the critic model reads tool output, so its words can carry an injection forward
-    from agent.state import CriticOutput
+    from app.models.state import CriticOutput
 
     poisoned = CriticOutput(
         passed=False,

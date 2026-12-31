@@ -22,8 +22,8 @@ from typing import Annotated, Any, TypeVar
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, create_model
 
-from agent.llm import InvalidModelOutput, StructuredLLM
-from agent.safety.untrusted import UNTRUSTED_POLICY, wrap_untrusted
+from app.services.agent.llm import InvalidModelOutput, StructuredLLM
+from app.services.safety.untrusted import UNTRUSTED_POLICY, wrap_untrusted
 
 T = TypeVar("T", bound=BaseModel)
 

@@ -11,11 +11,9 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --group ui --no-install-project
 
-COPY agent ./agent
-COPY api ./api
+COPY app ./app
 COPY data ./data
 COPY evals ./evals
-COPY ui ./ui
 COPY .streamlit ./.streamlit
 
 # generate the database and refuse to ship one whose content differs from the data card,
@@ -48,4 +46,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
 
 # --proxy-headers: the client IP for rate limiting comes from X-Forwarded-For, trusted
 # only from the addresses in FORWARDED_ALLOW_IPS (default 127.0.0.1)
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--no-server-header"]
+CMD ["uvicorn", "app.controllers.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--no-server-header"]

@@ -14,8 +14,8 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
-from agent.llm import StructuredLLM
-from agent.safety.untrusted import wrap_untrusted
+from app.services.agent.llm import StructuredLLM
+from app.services.safety.untrusted import wrap_untrusted
 from evals.models import FieldSpec
 
 EXTRACT_SYSTEM = (

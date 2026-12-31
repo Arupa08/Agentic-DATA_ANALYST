@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from agent.safety.sandbox import warm_up
+from app.services.safety.sandbox import warm_up
 from data.generate import Config, build_database
 
 

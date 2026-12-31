@@ -22,10 +22,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agent.config import get_settings
-from agent.graph import AgentResponse
-from agent.llm import LangChainLLM, StructuredLLM
-from agent.logging_setup import configure_logging
+from app.models.responses import AgentResponse
+from app.services.agent.config import get_settings
+from app.services.agent.llm import LangChainLLM, StructuredLLM
+from app.services.agent.logging_setup import configure_logging
 from evals.grade import RunGrade, grade_run
 from evals.models import EvalCase, load_cases
 from evals.run_evals import REPORTS_DIR, no_idle_sleep, write_report

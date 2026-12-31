@@ -4,8 +4,9 @@ A LangGraph agent that answers natural-language business questions over a messy
 e-commerce database, catches its own mistakes, and proves its reliability with an
 eval suite.
 
-> **Status:** all 8 phases built: agent, evals, demo UI, HTTP API and Docker. Not yet
-> hosted publicly (see [Deploy](#deploy)); runs locally for $0 on a 4B model.
+> **Status:** all 8 phases built: agent, evals, demo UI, HTTP API and Docker, plus knowledge
+> retrieval (RAG, off by default until measured). Not yet hosted publicly (see
+> [Deploy](#deploy)); runs locally for $0 on a 4B model.
 
 ## Why
 
@@ -17,11 +18,15 @@ shouldn't answer, and measures all of that against a frozen eval set instead of 
 
 ## Architecture
 
+The full design, with the reasons and tradeoffs, is in [architecture.md](architecture.md): backend,
+agent, LLM layer, RAG, evals, security and deployment.
+
 ```mermaid
 flowchart LR
     B([Browser]) --> UI[Streamlit UI]
-    UI -- "POST /ask" --> API["FastAPI<br/>validation, size limit,<br/>rate limit, CORS, headers"]
+    UI -- "POST /ask" --> API["FastAPI<br/>token, validation, limits,<br/>daily budget, CORS, headers"]
     API --> P
+    KB[(Knowledge notes)] -. "optional RAG" .-> P
     subgraph G [LangGraph agent]
         P[Planner] -- plan --> E[Executor]
         E --> C[Critic]
@@ -134,7 +139,11 @@ is proven to be real. The case files are hash-locked, so any edit shows up in re
 | `sql_tool` | schema summary + read-only queries, row-capped | sqlglot AST guard (one SELECT, table allowlist, LIMIT), `mode=ro` + `query_only`, SQLite authorizer, 5s timeout, 1 MB value cap |
 | `python` sandbox | pandas/numpy/matplotlib on query results | separate `python -I` process, clean env (no keys), temp dir, 10s timeout, audit hook (no network, processes, DB or outside files), import allowlist, rlimits on Linux |
 | `chart_tool` | PNG from a declarative spec | fixed rendering code (no model code), size caps, mathtext disabled for data labels |
+| knowledge retrieval | definitions and SQL patterns for the planner and critic | notes ship with the code, no run-time uploads; no figures or eval answers in them (tested) |
 | `web_search` | optional external context | refuses emails, long numbers and values taken from company data; results labeled EXTERNAL and wrapped as untrusted |
+
+On the way out, an output guard masks emails and key-shaped strings in the whole response,
+even when the model copies them from a query result.
 
 Every layer is tested on its own in `tests/security/`; for example, writes are attempted
 against the engine with the AST guard bypassed.
@@ -158,7 +167,7 @@ START -> planner --plan--> executor -> critic --pass, more steps--> executor
 - **Capped:** at most 3 replans, 15 tool calls and $0.25 per question. Past that, the agent
   lists what it tried instead of answering.
 
-Failure injection (`tests/test_replan_loop.py`) renames a column and empties a table in a
+Failure injection (`tests/services/agent/test_replan_loop.py`) renames a column and empties a table in a
 copy of the database and checks that the agent recovers with a different plan or declines,
 and that the trace shows the planner → executor → critic → planner cycle.
 
@@ -184,7 +193,7 @@ the HTTP API when `AGENT_API_URL` is set (as in Docker):
   of a running eval.
 
 ```bash
-uv run --group ui streamlit run ui/app.py
+uv run --group ui streamlit run app/views/streamlit_app.py
 ```
 
 Then open http://localhost:8501. On the local 4B model, expect 1 to 3 minutes per question.
@@ -193,11 +202,11 @@ Model output is shown as plain text, never rendered as markdown or HTML.
 ## HTTP API
 
 ```bash
-uv run uvicorn api.main:app --port 8000      # docs at http://localhost:8000/docs
+uv run uvicorn app.controllers.api:app --port 8000      # docs at http://localhost:8000/docs
 curl -s localhost:8000/ask -H "Content-Type: application/json" -d '{"question": "What was total revenue in Q3 2025?"}'
 ```
 
-`POST /ask` returns the answer, assumptions and caveats, the exact SQL that ran, charts
+`POST /ask` returns the answer, assumptions and caveats, the exact SQL that ran, knowledge notes used, charts
 (base64 PNG), the plan, abandoned attempts and critic verdicts, tokens, cost, latency and
 the LangSmith trace id. What a public URL needs is built in:
 
@@ -205,6 +214,8 @@ the LangSmith trace id. What a public URL needs is built in:
 |---|---|---|
 | Question length and a strict body schema (no extra fields, no coercion) | 1-1,000 chars | fixed |
 | Request size limit, before the body is parsed (also for chunked uploads) | 4 KB | `API_MAX_BODY_BYTES` |
+| Access token (`Authorization: Bearer ...`) | off; set it before going public | `API_ACCESS_TOKEN` |
+| Model spend per day, all users together | $2.00 | `API_DAILY_BUDGET_USD` |
 | Rate limit per client IP (slowapi) | 10/minute | `API_RATE_LIMIT` |
 | Questions running at once; extra requests get 503, not a queue | 2 | `API_MAX_CONCURRENT` |
 | CORS: browsers may call it only from the UI's origin | `http://localhost:8501` | `API_CORS_ORIGINS` |
@@ -238,11 +249,38 @@ Spaces). It isn't deployed yet, because that needs two choices only the owner ca
 1. **A model the server can reach.** A local Ollama isn't reachable from a host. Use a
    cloud key (Gemini or OpenAI) **with a monthly spend cap set at the provider**, or an
    Ollama server you run (expect minutes per question on CPU).
-2. **An account on the host.** Then deploy the image twice: the API with its default
-   command, and the UI with `streamlit run ui/app.py --server.address=0.0.0.0` and
-   `AGENT_API_URL` pointing at the API. Put model keys in the host's secret store, set
-   `API_CORS_ORIGINS` to the UI's URL, set `FORWARDED_ALLOW_IPS` to the host's proxy so
-   rate limits apply per visitor, and consider `API_DOCS=false`.
+2. **An account on the host.** [`render.yaml`](render.yaml) describes both services for
+   Render (untested there until someone deploys it). On another host, deploy the image twice:
+   the API with its default command, and the UI with
+   `streamlit run app/views/streamlit_app.py --server.address=0.0.0.0` and `AGENT_API_URL`
+   pointing at the API.
+
+Before it is public: set the same `API_ACCESS_TOKEN` on both services (CORS only restrains
+browsers), keep model keys in the host's secret store, set `API_CORS_ORIGINS` to the UI's URL,
+set `FORWARDED_ALLOW_IPS` to the host's proxy, and use `API_DOCS=false`. The reasons are in
+[architecture.md](architecture.md#10-deployment).
+
+## Knowledge retrieval (RAG)
+
+With `USE_RAG=true`, a retriever picks up to three short notes (metric definitions,
+data-quality rules, SQL patterns) for each question and gives them to the planner and critic.
+Figures are never retrieved: they only come from SQL. It is BM25 in plain Python, so it needs
+no vector database and no second model.
+
+```bash
+uv run python -m evals.retrieval                       # free, offline, under a second
+uv run python -m evals.run_evals --rag --label rag     # live: does it improve answers?
+```
+
+| Retrieval eval (28 labelled questions, top 3) | Recall | MRR |
+|---|---:|---:|
+| First run | 84.6% | 0.75 |
+| After fixing two gaps in the notes (currency names, "no date") | 92.3% | 0.83 |
+
+The labels and the notes have the same author and two notes were edited after seeing misses, so
+read this as a regression check, not as proof of accuracy. The two remaining misses are
+paraphrases with no shared words, which is BM25's known weakness. **The effect on answers
+hasn't been measured yet, so it is off by default.**
 
 ## Routing tradeoff
 
@@ -265,8 +303,11 @@ models it is one command, and the report shows accuracy and $/query side by side
 - **The sandbox is a process, not a container.** Separate `python -I` process, clean env,
   audit hook, import allowlist, timeout, and CPU/memory rlimits on Linux; on Windows only
   the timeout is OS-enforced. E2B or a per-run container would be stronger.
-- **Rate limits live in memory,** per process: they reset on restart and aren't shared
-  across replicas. A multi-replica deploy needs Redis behind slowapi.
+- **Rate limits and the daily budget live in memory,** per process: they reset on restart and
+  aren't shared across replicas. A multi-replica deploy needs Redis.
+- **The output guard masks emails and keys, not names.** Customer names can't be told apart
+  from product or region names by pattern.
+- **One shared access token,** not user accounts.
 - **No live progress over HTTP.** The in-process UI shows each graph step as it happens;
   through the API it shows a wait timer until the answer arrives.
 - **Trace id, not URL.** Building a LangSmith URL needs an extra API lookup through a
@@ -275,12 +316,21 @@ models it is one command, and the report shows accuracy and $/query side by side
 
 ## Layout
 
+MVC plus a services layer. Models import nothing from the rest of the app.
+
 ```
-agent/        config, LLM router, logging; tools/ (sql, chart, web search); safety/ (guard, sandbox)
-data/         schema.sql, generate.py, profile.py, DATA_CARD.md
-evals/        frozen cases, held-out set, scoring, ground-truth verifier, harness, reports
-api/         FastAPI app: POST /ask with validation, limits, CORS and security headers
-ui/          Streamlit app: Ask page and eval dashboard
-Dockerfile   one image for the API and the UI; compose.yaml runs the hardened stack
-tests/        unit tests; tests/security/ for malicious inputs
+app/
+  models/        data shapes: plan, graph state, response, API request, chart, knowledge note
+  views/         Streamlit: streamlit_app.py (entry), Ask page, eval dashboard
+  controllers/   FastAPI app, API settings, daily budget
+  services/
+    agent/       LangGraph graph, nodes, prompts, LLM router, tracing, logging
+    rag/         knowledge notes and the BM25 retriever
+    tools/       SQL, chart, web search
+    safety/      SQL guard, Python sandbox, untrusted-text wrapping, output guard
+data/            schema, generator, profiler, DATA_CARD (the answer key)
+evals/           frozen cases, held-out set, harness, retrieval eval, reports
+tests/           mirrors app/, plus security/ for malicious inputs
+architecture.md  the design and its tradeoffs
+Dockerfile       one image for the API and UI; compose.yaml runs it locally, render.yaml hosts it
 ```

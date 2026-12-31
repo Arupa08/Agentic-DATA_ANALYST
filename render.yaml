@@ -1,0 +1,52 @@
+# Render blueprint: the API and the UI, both from this repo's Dockerfile.
+# In Render: New > Blueprint > pick this repo. It asks for every `sync: false` value.
+#
+# Before you deploy (details in architecture.md, section 10):
+#   - Models must be reachable from Render, so not the Ollama on your own computer.
+#   - Set a monthly spend cap at the model provider; the daily budget here is only a backstop.
+#   - `plan: starter` is paid. The free plan has less memory and sleeps when idle.
+
+services:
+  - type: web
+    name: nl-analytics-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 8000
+      - key: CHEAP_MODEL # provider:model, e.g. google_genai:gemini-3.5-flash-lite
+        sync: false
+      - key: STRONG_MODEL
+        sync: false
+      - key: GOOGLE_API_KEY # or replace with OPENAI_API_KEY
+        sync: false
+      - key: API_ACCESS_TOKEN
+        generateValue: true
+      - key: API_CORS_ORIGINS # JSON list with the UI's URL, e.g. ["https://my-ui.onrender.com"]
+        sync: false
+      - key: API_DAILY_BUDGET_USD
+        value: "2.0"
+      - key: API_DOCS
+        value: "false"
+      # The container is only reachable through Render's proxy. A caller could still forge
+      # X-Forwarded-For to dodge the per-IP limit, which is why the access token is set.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+
+  - type: web
+    name: nl-analytics-ui
+    runtime: docker
+    plan: starter
+    dockerCommand: streamlit run app/views/streamlit_app.py --server.address=0.0.0.0 --server.port=8501
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PORT
+        value: 8501
+      - key: AGENT_API_URL # the API's https URL; the UI holds no model keys
+        sync: false
+      - key: API_ACCESS_TOKEN
+        fromService:
+          type: web
+          name: nl-analytics-api
+          envVarKey: API_ACCESS_TOKEN

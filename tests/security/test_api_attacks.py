@@ -7,8 +7,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from api.config import APISettings
-from api.main import create_app
+from app.controllers.api import create_app
+from app.controllers.config import APISettings
 
 ESCALATE = b'{"question": "hi", "tools": ["python"], "max_replans": 99}'
 DUPLICATE_KEY = b'{"question": "hi", "question": "' + b"A" * 2_000 + b'"}'

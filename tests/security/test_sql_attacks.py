@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from agent.safety.sql_guard import MAX_SQL_CHARS, SqlGuardError, guard_sql
-from agent.tools.sql_tool import SqlTool, open_agent_connection
+from app.services.safety.sql_guard import MAX_SQL_CHARS, SqlGuardError, guard_sql
+from app.services.tools.sql_tool import SqlTool, open_agent_connection
 
 ATTACKS = [
     # DDL / DML

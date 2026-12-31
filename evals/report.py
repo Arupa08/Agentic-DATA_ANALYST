@@ -121,7 +121,7 @@ def to_markdown(meta: dict[str, Any], summary: dict[str, Any]) -> str:
         f"# Eval report: {meta['label']}",
         "",
         f"{meta['created']} · prompt `{meta['prompt_version']}` · cheap `{meta['models']['cheap']}` · "
-        f"strong `{meta['models']['strong']}` · glossary {'on' if meta['use_glossary'] else 'off'} · "
+        f"strong `{meta['models']['strong']}` · glossary {'on' if meta['use_glossary'] else 'off'} · RAG {'on' if meta.get('use_rag') else 'off'} · "
         f"critic model check {'on' if meta['critic_llm'] else 'off'} · {meta['runs_per_case']} run(s) per case"
         + (" · **held-out set**" if meta.get("holdout") else ""),
         "",
@@ -186,7 +186,7 @@ def to_markdown(meta: dict[str, Any], summary: dict[str, Any]) -> str:
         )
     lines += [
         "",
-        "Costs use the pricing table in `agent/llm.py`; verify it against the provider's "
+        "Costs use the pricing table in `app/services/agent/llm.py`; verify it against the provider's "
         "current prices before quoting them.",
     ]
     return "\n".join(lines) + "\n"

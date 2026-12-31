@@ -36,9 +36,10 @@ services:
   ui:
     <<: *hardening
     image: nl-analytics-agent:latest
-    command: ["streamlit", "run", "ui/app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    command: ["streamlit", "run", "app/views/streamlit_app.py", "--server.address=0.0.0.0", "--server.port=8501"]
     environment:
       AGENT_API_URL: http://api:8000  # the UI holds no model keys
+      API_ACCESS_TOKEN: ${API_ACCESS_TOKEN:-}  # same value as the API reads from .env
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4)"]
     ports: ["127.0.0.1:${UI_PORT:-8501}:8501"]  # UI_PORT=8502 if 8501 is taken

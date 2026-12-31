@@ -21,8 +21,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from agent.graph import AgentResponse
-from agent.state import Attempt
+from app.models.responses import AgentResponse
+from app.models.state import Attempt
 from evals.models import EvalCase, FieldSpec
 from evals.scoring import match_field
 

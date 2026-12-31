@@ -8,10 +8,10 @@ LangSmith project named by LANGSMITH_PROJECT, through the same masked tracer the
 
 from __future__ import annotations
 
-from agent.config import get_settings
-from agent.llm import get_model, track_costs
-from agent.logging_setup import configure_logging
-from agent.tracing import build_tracer
+from app.services.agent.config import get_settings
+from app.services.agent.llm import get_model, track_costs
+from app.services.agent.logging_setup import configure_logging
+from app.services.agent.tracing import build_tracer
 
 
 def main() -> None:

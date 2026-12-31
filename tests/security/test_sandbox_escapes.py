@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from agent.safety.sandbox import run_python
+from app.services.safety.sandbox import run_python
 
 pytestmark = pytest.mark.usefixtures("warm_sandbox")
 

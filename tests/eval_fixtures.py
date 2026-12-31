@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent.graph import AgentResponse, StepData
-from agent.state import Attempt, Plan, Verdict
+from app.models.responses import AgentResponse, StepData
+from app.models.state import Attempt, Plan, Verdict
 from evals.models import EvalCase, load_cases
 from evals.verify import CASES_PATH
 

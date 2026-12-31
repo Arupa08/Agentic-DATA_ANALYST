@@ -4,7 +4,7 @@ A LangGraph agent (Planner → Executor → Critic → Synthesizer, with a Criti
 replan edge) that answers natural-language business questions over a deliberately messy
 SQLite e-commerce DB, and proves its reliability with a frozen eval set.
 
-Build plan: 8 phases. **Done: Phases 0–7** (Phase 7: FastAPI `api/main.py`, Dockerfile + `compose.yaml`; not yet hosted, demo video not recorded). Live runs use a free local model (Ollama `qwen3:4b-instruct`). Local baseline (2026-11-17): 50.0% pass rate, multi-step 0%; the 4B judge mis-graded some rubric cases, now fixed (reason-first but optional and short, one field per rubric item, "may" items are permissions, one nudged retry for unreadable verdicts). Demo UI: `ui/app.py` (Ask page `ui/ask_page.py` + eval dashboard `ui/dashboard.py`). Re-graded baseline 53.5%; with critic SQL rules and the clarify nudge off (now the default): 60.5% (2026-11-20). Next: hosting (needs a reachable model and a host account) and the demo recording.
+Build plan: 8 phases. **Done: Phases 0–7** (not yet hosted, demo video not recorded). Design: `architecture.md`; keep it in step with the code. Layout: MVC + services under `app/` (`models/` imports nothing from the rest of the app). Live runs use a free local model (Ollama `qwen3:4b-instruct`). Local baseline (2026-11-17): 50.0% pass rate, multi-step 0%; the 4B judge mis-graded some rubric cases, now fixed (reason-first but optional and short, one field per rubric item, "may" items are permissions, one nudged retry for unreadable verdicts). Demo UI: `app/views/streamlit_app.py` (Ask page `ask_page.py` + eval dashboard `dashboard.py`). Re-graded baseline 53.5%; with critic SQL rules and the clarify nudge off (now the default): 60.5% (2026-11-20). RAG (`app/services/rag/`) is built but off (`USE_RAG=false`): its effect on answers isn't measured yet. Next: live RAG eval, hosting via `render.yaml` (needs a reachable model and a host account), demo recording.
 
 ## Commands
 
@@ -20,10 +20,11 @@ Build plan: 8 phases. **Done: Phases 0–7** (Phase 7: FastAPI `api/main.py`, Do
 | `make typecheck` | `uv run mypy` |
 | `make hello` | `uv run python scripts/hello_trace.py` |
 | ask one question | `uv run python scripts/ask.py "..."` |
-| run evals (live, costs money) | `uv run python -m evals.run_evals --label baseline [--runs 3] [--ids ...] [--routing all-strong] [--no-glossary] [--no-critic-llm]` |
+| run evals (live, costs money) | `uv run python -m evals.run_evals --label baseline [--runs 3] [--ids ...] [--routing all-strong] [--no-glossary] [--rag] [--no-critic-llm]` |
+| retrieval eval (free, offline) | `uv run python -m evals.retrieval --check` |
 | compare two reports | `uv run python -m evals.compare A.json B.json` |
-| demo UI (ask + eval dashboard) | `uv run --group ui streamlit run ui/app.py` (localhost:8501) |
-| API | `uv run uvicorn api.main:app --port 8000` (docs at /docs) |
+| demo UI (ask + eval dashboard) | `uv run --group ui streamlit run app/views/streamlit_app.py` (localhost:8501) |
+| API | `uv run uvicorn app.controllers.api:app --port 8000` (docs at /docs) |
 | Docker stack (API + UI) | `docker compose up --build` (`UI_PORT=8502` if 8501 is taken) |
 | re-grade a report (grader changes only) | `uv run python -m evals.regrade evals/reports/<report>.json` |
 
@@ -37,11 +38,11 @@ Build plan: 8 phases. **Done: Phases 0–7** (Phase 7: FastAPI `api/main.py`, Do
 - `evals/cases.yaml` and `evals/holdout/holdout.yaml` are frozen by `evals/cases.lock`. Never edit a
   case to make the agent pass. A deliberate, reviewed fix is re-locked with `python -m evals.verify --freeze`.
 - Never read `evals/holdout/` while building or tuning the agent or its prompts.
-- Tools live in `agent/tools/`, safety layers in `agent/safety/`. Never run model-written code in-process:
-  Python goes through `agent/safety/sandbox.run_python`; SQL only through `SqlTool.run`.
+- Tools live in `app/services/tools/`, safety layers in `app/services/safety/`. Never run model-written code in-process:
+  Python goes through `app/services/safety/sandbox.run_python`; SQL only through `SqlTool.run`.
 - The sandbox's memory/CPU rlimits are POSIX-only; on Windows only the wall-clock limit is OS-enforced.
   Their tests are skipped on Windows and first run in Linux CI.
-- Graph code: `agent/graph.py` (wiring + `Agent.ask`), nodes in `agent/nodes/`, prompts versioned in `agent/prompts/*_v1.md`.
+- Graph code in `app/services/agent/`: `graph.py` (wiring + `Agent.ask`), `nodes/`, prompts versioned in `prompts/*_v1.md`.
   Bump `PROMPT_VERSION` for prompt changes that should be compared in evals.
 - Local models: provider `ollama` (no key, $0; `OLLAMA_NUM_CTX` must be set, Ollama's default silently truncates).
   Use tool calling, not Ollama's schema grammar (it made the 4B model loop until its token cap). Small models often
@@ -51,11 +52,13 @@ Build plan: 8 phases. **Done: Phases 0–7** (Phase 7: FastAPI `api/main.py`, Do
 - Models: the default `.env.example` uses the free Gemini tier (`google_genai:gemini-3.5-flash-lite` cheap,
   `google_genai:gemini-3.8-flash` strong); OpenAI is supported too. Gemini uses `json_schema` structured output,
   OpenAI `function_calling` (override: `STRUCTURED_OUTPUT_METHOD`). Quota errors raise `RateLimited`; the eval
-  harness stops and marks remaining runs "not run" rather than scoring them. Pricing in `agent/llm.py` is the
+  harness stops and marks remaining runs "not run" rather than scoring them. Pricing in `app/services/agent/llm.py` is the
   paid list price, so free-tier $/query is notional.
 - Linux check without CI: Docker Desktop is installed; run the suite in `ghcr.io/astral-sh/uv:python3.13-bookworm-slim` (CI installs `--all-groups`).
 - Agent tests use `tests/agent_fakes.ScriptedLLM`; they never call a real model. CI never runs live evals.
 - Eval reports in `evals/reports/` are committed. Keep the baseline and every "after" report; never delete a bad one.
+- Knowledge notes (`app/services/rag/knowledge/*.md`): definitions and methods only. Never a figure, an eval question or eval SQL
+  (tested against both case sets). Behaviour changes stay off by default until a live eval supports them.
 - After each phase, review the code against this checklist and the security tests, then fix gaps.
 
 ## Engineering and security standards
@@ -63,7 +66,7 @@ Build plan: 8 phases. **Done: Phases 0–7** (Phase 7: FastAPI `api/main.py`, Do
 No task counts as done until it meets these.
 
 **Secrets and configuration**
-- All keys come from env vars via the Pydantic `Settings` class (`agent/config.py`); the app refuses to start if a required key is missing.
+- All keys come from env vars via the Pydantic `Settings` class (`app/services/agent/config.py`); the app refuses to start if a required key is missing.
 - `.env` is gitignored; only `.env.example` with placeholders is committed.
 - gitleaks runs in pre-commit and CI.
 - Keys never appear in logs, error messages, traces, prompts or the UI (use `SecretStr`).
@@ -84,18 +87,19 @@ No task counts as done until it meets these.
 - Plans and Critic verdicts use strict Pydantic schemas; invalid output is rejected, not parsed loosely.
 - Tool permissions are fixed in code, never decided by model output.
 - Data values and web results are wrapped as untrusted content and cannot trigger tool calls.
+- Every response passes the output guard (`safety/redact.py`): emails and key-shaped strings are masked.
 - Hard caps per request: max replans (3), max tool calls, max tokens, max cost.
 
 **API and deployment**
 - Input validation on `/ask`: max question length, request size limit, type checks.
-- Rate limiting per IP (slowapi) plus a provider-side monthly spend cap.
+- Rate limiting per IP (slowapi), an access token and a daily budget (`API_ACCESS_TOKEN`, `API_DAILY_BUDGET_USD`), plus a provider-side monthly spend cap.
 - CORS restricted to the UI's origin; security headers set.
 - Users see generic errors; stack traces go only to server logs.
 - Docker: slim base, non-root user, no secrets in the image, deps pinned via lockfile.
 - HTTPS only on the hosted URL.
 
 **Logging and privacy**
-- Structured JSON logs with request IDs (`agent/logging_setup.py`); no secrets or full raw rows in logs.
+- Structured JSON logs with request IDs (`app/services/agent/logging_setup.py`); no secrets or full raw rows in logs.
 - LangSmith tracing masks sensitive fields.
 - Synthetic data only; no real personal data ever enters the project.
 

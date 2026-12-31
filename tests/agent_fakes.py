@@ -10,11 +10,12 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
 from pydantic import BaseModel
 
-from agent.config import Settings
-from agent.deps import AgentDeps
-from agent.llm import Tier, UsageCallback, ensure_budget
-from agent.tools.sql_tool import SqlTool
-from agent.tools.web_search import SearchBackend, WebSearchTool
+from app.services.agent.config import Settings
+from app.services.agent.deps import AgentDeps
+from app.services.agent.llm import Tier, UsageCallback, ensure_budget
+from app.services.rag.retriever import Retriever
+from app.services.tools.sql_tool import SqlTool
+from app.services.tools.web_search import SearchBackend, WebSearchTool
 
 T = TypeVar("T", bound=BaseModel)
 Scripted = BaseModel | Exception | Callable[[list[BaseMessage]], BaseModel]
@@ -76,6 +77,7 @@ def make_deps(
     llm: ScriptedLLM,
     *,
     web: SearchBackend | None = None,
+    retriever: Retriever | None = None,
     **settings: Any,
 ) -> AgentDeps:
     base: dict[str, Any] = {
@@ -90,4 +92,5 @@ def make_deps(
         llm=llm,
         sql=SqlTool(db_path),
         web=WebSearchTool(web),
+        retriever=retriever,
     )

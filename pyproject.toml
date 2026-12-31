@@ -45,7 +45,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["agent"]
+packages = ["app"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -69,13 +69,13 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 # markdown table rows read best one per line
 "evals/report.py" = ["E501"]
 "evals/compare.py" = ["E501"]
-"ui/dashboard_data.py" = ["E501"]
-"ui/dashboard.py" = ["E501"]
+"app/views/dashboard_data.py" = ["E501"]
+"app/views/dashboard.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
-packages = ["agent", "api", "data", "evals", "ui"]
+packages = ["app", "data", "evals"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

@@ -11,11 +11,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from agent.config import get_settings
-from agent.deps import build_deps
-from agent.graph import Agent
-from agent.logging_setup import configure_logging
-from agent.safety.sandbox import warm_up
+from app.services.agent.config import get_settings
+from app.services.agent.deps import build_deps
+from app.services.agent.graph import Agent
+from app.services.agent.logging_setup import configure_logging
+from app.services.safety.sandbox import warm_up
 
 
 def main() -> None:
@@ -46,6 +46,8 @@ def main() -> None:
     for s in response.steps:
         mark = {True: "ok", False: "FAILED", None: "not run"}[s.ok]
         print(f"  {s.id}. [{s.tool}] {s.goal} -> {mark}" + (f": {s.error}" if s.error else ""))
+    if response.sources:
+        print("\nKnowledge notes used: " + ", ".join(s.id for s in response.sources))
     for i, sql in enumerate(response.sql, 1):
         print(f"\nSQL {i}:\n{sql}")
     if args.plan and response.plan:
