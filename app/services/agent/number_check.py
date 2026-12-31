@@ -116,13 +116,14 @@ def _derived(values: list[float]) -> Iterator[float]:
 def evidence_values(question: str, plan: Plan, results: Iterable[StepResult]) -> list[float]:
     known: list[float] = []
     measured: list[float] = []
-    for text in (question, *plan.assumptions):
+    # the plan's SQL, not the executed one: that has the guard's own row cap in it
+    for text in (question, *plan.assumptions, *(s.sql or "" for s in plan.steps)):
         known.extend(_numbers_in(text))
     for result in results:
         if not result.ok:
             continue
         known.append(float(result.row_count))
-        for text in (result.sql or "", result.llm_text, result.alt_text):
+        for text in (result.llm_text, result.alt_text):
             known.extend(_numbers_in(text))
         cells = [*_numbers(result.rows), *_numbers(result.value)]
         known.extend(cells)

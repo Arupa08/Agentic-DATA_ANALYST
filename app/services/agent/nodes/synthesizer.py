@@ -42,7 +42,9 @@ def _evidence(question: str, plan: Plan, results: dict[int, StepResult]) -> str:
         elif not res.ok:
             parts.append(f"{header}\nFAILED: {neutralize(res.error or '')}")
         else:
-            sql = f"SQL: {neutralize(res.sql)}\n" if res.sql else ""
+            # the plan's SQL, without the row cap the guard adds: the model reported that cap
+            # as a limit of the data. A result that does hit it is rejected by the critic.
+            sql = f"SQL: {neutralize(step.sql)}\n" if step.sql else ""
             parts.append(f"{header}\n{sql}{res.llm_text}")
     return "\n\n".join(parts)
 

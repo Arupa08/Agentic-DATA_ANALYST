@@ -107,6 +107,13 @@ def test_caveat_with_an_unknown_figure_is_dropped(shop_db_path: Path) -> None:
     assert r.caveats == ["net of refunds"]
 
 
+def test_guards_row_cap_is_not_shown_as_a_limit_of_the_data(shop_db_path: Path) -> None:
+    capped = SynthesisOutput(answer=RIGHT.answer, caveats=["limited to 5,001 rows"])
+    r, llm = ask(shop_db_path, capped)
+    assert "LIMIT 5001" in r.sql[0]  # still enforced, and still shown in the SQL that ran
+    assert "5001" not in llm.prompt_text(1) and r.caveats == []
+
+
 def test_verified_result_shapes() -> None:
     many = verified_result({1: table(["n"], [[i] for i in range(40)])})
     assert many is not None and f"(first {FALLBACK_ROWS} of 40 rows)" in many.answer

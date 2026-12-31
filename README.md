@@ -261,6 +261,8 @@ visit, 20 a day for everyone, one at a time).
    ```
 
 4. Deploy. The first start takes a few minutes. The app sleeps after 12 hours without visitors.
+5. After pushing code changes, reboot it: open the app while signed in, then **Manage app** →
+   **⋮** → **Reboot app**. Code that is already loaded isn't replaced while the app runs.
 
 The models are `gpt-oss-120b` (plans and checks) and `gpt-oss-20b` (writes the answer). Any
 setting can be changed in Secrets, for example `DEMO_QUESTIONS_PER_DAY = 10`. Groq's published
