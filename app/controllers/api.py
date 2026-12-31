@@ -229,14 +229,14 @@ def create_app(
         charts (base64 PNG), the plan, retries and critic verdicts, cost and latency,
         and the LangSmith trace id when tracing is on."""
         if budget.exhausted():
-            log.warning("daily_budget_reached", extra={"limit_usd": budget.limit_usd})
+            log.warning("daily_budget_reached", extra={"limit_usd": budget.limit})
             return _error(503, "today's question budget is used up, try again tomorrow")
         if not slots.acquire(blocking=False):
             busy = "busy answering other questions, try again shortly"
             return _error(503, busy, **{"Retry-After": "30"})
         try:
             response = holder["agent"].ask(body.question, tags=("api",))
-            budget.add(response.cost_usd, unpriced=response.unpriced_calls)
+            budget.charge(response.cost_usd, unpriced=response.unpriced_calls)
         except ValueError:
             return _error(422, f"the question must be 1 to {MAX_QUESTION_CHARS} characters")
         except RateLimited:

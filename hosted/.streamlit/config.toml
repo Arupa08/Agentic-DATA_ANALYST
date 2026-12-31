@@ -1,0 +1,5 @@
+# Used only when hosted/streamlit_app.py is the entry script; it overrides the root config,
+# which keeps the local UI on this machine only.
+[server]
+address = "0.0.0.0"
+fileWatcherType = "none"

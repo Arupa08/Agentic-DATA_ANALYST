@@ -22,6 +22,7 @@ from tests.agent_fakes import ScriptedLLM, make_deps
         ("key sk-proj-aaaaaaaaaaaa", "aaaa"),
         ("lsv2_pt_0123456789abcdef", "0123456789"),
         ("tvly-dev-abcdefgh", "abcdefgh"),
+        ("gsk_aaaaaaaaaaaaaaaa", "aaaa"),
         ("AIza" + "x" * 35, "xxx"),
     ],
 )

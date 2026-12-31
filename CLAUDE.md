@@ -4,7 +4,7 @@ A LangGraph agent (Planner → Executor → Critic → Synthesizer, with a Criti
 replan edge) that answers natural-language business questions over a deliberately messy
 SQLite e-commerce DB, and proves its reliability with a frozen eval set.
 
-Build plan: 8 phases. **Done: Phases 0–7** (not yet hosted, demo video not recorded). Design: `architecture.md`; keep it in step with the code. Layout: MVC + services under `app/` (`models/` imports nothing from the rest of the app). Live runs use a free local model (Ollama `qwen3:4b-instruct`). Local baseline (2026-11-17): 50.0% pass rate, multi-step 0%; the 4B judge mis-graded some rubric cases, now fixed (reason-first but optional and short, one field per rubric item, "may" items are permissions, one nudged retry for unreadable verdicts). Demo UI: `app/views/streamlit_app.py` (Ask page `ask_page.py` + eval dashboard `dashboard.py`). Re-graded baseline 53.5%; with critic SQL rules and the clarify nudge off (now the default): 60.5% (2026-11-20). RAG (`app/services/rag/`) is built but off (`USE_RAG=false`): its effect on answers isn't measured yet. Next: live RAG eval, hosting via `render.yaml` (needs a reachable model and a host account), demo recording.
+Build plan: 8 phases. **Done: Phases 0–7** (not yet hosted, demo video not recorded). Design: `architecture.md`; keep it in step with the code. Layout: MVC + services under `app/` (`models/` imports nothing from the rest of the app). Live runs use a free local model (Ollama `qwen3:4b-instruct`). Local baseline (2026-11-17): 50.0% pass rate, multi-step 0%; the 4B judge mis-graded some rubric cases, now fixed (reason-first but optional and short, one field per rubric item, "may" items are permissions, one nudged retry for unreadable verdicts). Demo UI: `app/views/streamlit_app.py` (Ask page `ask_page.py` + eval dashboard `dashboard.py`). Re-graded baseline 53.5%; with critic SQL rules and the clarify nudge off (now the default): 60.5% (2026-11-20). RAG (`app/services/rag/`) is built but off (`USE_RAG=false`): its effect on answers isn't measured yet. Hosting choice (2026-12-31): Streamlit Community Cloud + Groq free plan, entry point `hosted/streamlit_app.py`; `render.yaml` is the paid alternative. Next: the user deploys it, live RAG eval, demo recording.
 
 ## Commands
 
@@ -55,6 +55,8 @@ Build plan: 8 phases. **Done: Phases 0–7** (not yet hosted, demo video not rec
   harness stops and marks remaining runs "not run" rather than scoring them. Pricing in `app/services/agent/llm.py` is the
   paid list price, so free-tier $/query is notional.
 - Linux check without CI: Docker Desktop is installed; run the suite in `ghcr.io/astral-sh/uv:python3.13-bookworm-slim` (CI installs `--all-groups`).
+- Public demo: `hosted/streamlit_app.py` runs the agent in-process; limits live in `app/views/hosting.py` (`DemoGate`, `DEMO_*`). Keep the root
+  `.streamlit/config.toml` on `localhost`. A plain `uv sync` must keep installing the `ui` group (Streamlit Cloud uses it).
 - Agent tests use `tests/agent_fakes.ScriptedLLM`; they never call a real model. CI never runs live evals.
 - Eval reports in `evals/reports/` are committed. Keep the baseline and every "after" report; never delete a bad one.
 - Knowledge notes (`app/services/rag/knowledge/*.md`): definitions and methods only. Never a figure, an eval question or eval SQL

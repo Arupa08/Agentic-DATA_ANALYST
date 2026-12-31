@@ -89,9 +89,9 @@ def test_ui_sends_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_budget_stops_questions_until_the_next_day() -> None:
     day = [dt.date(2026, 1, 1)]
     budget = DailyBudget(1.0, today=lambda: day[0])
-    budget.add(0.6)
+    budget.charge(0.6)
     assert not budget.exhausted()
-    budget.add(0.6)
+    budget.charge(0.6)
     assert budget.exhausted()
     day[0] += dt.timedelta(days=1)
     assert not budget.exhausted()
@@ -99,9 +99,9 @@ def test_budget_stops_questions_until_the_next_day() -> None:
 
 def test_unpriced_models_still_use_up_the_budget() -> None:
     budget = DailyBudget(UNPRICED_QUESTION_USD)
-    budget.add(0.0)
+    budget.charge(0.0)
     assert not budget.exhausted()
-    budget.add(0.0, unpriced=True)
+    budget.charge(0.0, unpriced=True)
     assert budget.exhausted()
 
 

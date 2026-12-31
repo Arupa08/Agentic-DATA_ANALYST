@@ -31,6 +31,7 @@ from app.models.responses import AgentResponse  # noqa: E402
 from app.services.agent.config import get_settings  # noqa: E402
 from app.services.agent.llm import LOCAL_PROVIDERS, RateLimited, provider_of  # noqa: E402
 from app.views import ask_support as support  # noqa: E402
+from app.views.hosting import DemoGate, DemoSettings  # noqa: E402
 
 log = logging.getLogger(__name__)
 REMOTE_URL = support.api_url()  # None: run the agent in-process
@@ -41,11 +42,17 @@ def _agent() -> Any:
     return support.make_agent()
 
 
+@st.cache_resource(show_spinner=False)
+def _gate() -> DemoGate:
+    return DemoGate(DemoSettings())  # no limits unless the host sets them
+
+
 # ---------------------------------------------------------------- running a question
 
 
 def run_question(question: str) -> dict[str, Any] | None:
     """Run the agent in a worker thread; redraw its progress from this (the script) thread."""
+    gate = _gate()
     recorder = support.NodeRecorder()
     box: dict[str, Any] = {}
     # read here: Streamlit's context isn't available in the worker thread
@@ -58,9 +65,17 @@ def run_question(question: str) -> dict[str, Any] | None:
             box["response"] = _agent().ask(question, tags=("ui",), **extra)
         except Exception as exc:  # reported below, generically
             box["error"] = exc
+        finally:
+            gate.leave()  # here, not in the script thread: a visitor may close the page
 
+    asked = st.session_state.get("asked", 0)
+    if (refusal := gate.enter(asked)) is not None:
+        st.warning(refusal)
+        return None
+    # nothing that can fail goes between `enter` and `start`: `work` gives the slot back
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
+    st.session_state["asked"] = asked + 1
     with st.status("Working on it...", expanded=True) as status:
         progress = st.empty()
         while thread.is_alive():
@@ -107,7 +122,7 @@ def render(entry: dict[str, Any], *, local: bool) -> None:
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Time", f"{r.latency_ms / 1000:.1f}s")
     c2.metric("Tokens", f"{r.total_tokens:,}")
-    c3.metric("Cost", "$0 (local)" if local or r.cost_usd == 0 else f"${r.cost_usd:.4f}")
+    c3.metric("Cost", "$0 (local)" if local else f"${r.cost_usd:.4f}" if r.cost_usd else "$0")
     c4.metric("Replans", r.replans)
     c5.metric("Steps run", sum(s.ok is not None for s in r.steps))
 
@@ -259,6 +274,8 @@ with st.form("ask", clear_on_submit=False):
     if st.form_submit_button("Ask", type="primary") and typed.strip():
         pending = typed.strip()
 
+if (notice := _gate().notice) is not None:
+    st.caption(notice)
 if local:
     st.caption("Running on a small local model: expect about 1 to 3 minutes per question.")
 

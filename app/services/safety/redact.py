@@ -18,8 +18,8 @@ from pydantic import BaseModel
 # Lengths are bounded so a huge cell can't make the regex engine backtrack for minutes.
 MASKS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+"), "<email>"),
-    # OpenAI / Anthropic, LangSmith, Tavily
-    (re.compile(r"\b(?:sk|lsv2|tvly)[-_][A-Za-z0-9_-]{6,200}"), "<secret>"),
+    # OpenAI / Anthropic, LangSmith, Tavily, Groq
+    (re.compile(r"\b(?:sk|lsv2|tvly|gsk)[-_][A-Za-z0-9_-]{6,200}"), "<secret>"),
     # Google
     (re.compile(r"\bAIza[A-Za-z0-9_-]{20,200}"), "<secret>"),
 )

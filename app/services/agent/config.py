@@ -18,6 +18,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROVIDER_KEY_FIELDS: dict[str, str | None] = {
     "openai": "openai_api_key",
     "google_genai": "google_api_key",  # Gemini API (Google AI Studio key)
+    "groq": "groq_api_key",  # OpenAI-compatible API with a free plan
     "ollama": None,  # local models via the Ollama app
 }
 
@@ -34,6 +35,7 @@ class Settings(BaseSettings):
     google_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GOOGLE_API_KEY", "GEMINI_API_KEY")
     )
+    groq_api_key: SecretStr | None = None
     # how models return structured output; None = the provider's best supported method
     structured_output_method: Literal["function_calling", "json_schema"] | None = None
     llm_max_retries: int = Field(default=3, ge=0, le=10)

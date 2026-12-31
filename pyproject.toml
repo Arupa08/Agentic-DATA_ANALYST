@@ -40,6 +40,10 @@ ui = [
     "streamlit>=1.40",
 ]
 
+[tool.uv]
+# a plain `uv sync` installs the UI too, which is what Streamlit Community Cloud runs
+default-groups = ["dev", "ui"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

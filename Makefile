@@ -53,7 +53,7 @@ AUDIT_IGNORE = --ignore-vuln CVE-2026-137940 \
 	--ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 
 security:           ## code + dependency security scans (secret scan runs in pre-commit / CI)
-	uv run bandit -q -c pyproject.toml -r app data evals scripts
+	uv run bandit -q -c pyproject.toml -r app data evals scripts hosted
 	mkdir -p .cache
 	uv export --locked --no-hashes --no-emit-project --format requirements-txt -o .cache/requirements.txt
 	uv run pip-audit --strict $(AUDIT_IGNORE) -r .cache/requirements.txt

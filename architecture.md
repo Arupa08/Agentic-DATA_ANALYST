@@ -150,8 +150,8 @@ One router (`llm.py`) resolves a tier to a model. Nodes ask for a tier, never a 
 | Choice | Reason |
 |---|---|
 | Two tiers, `CHEAP_MODEL` and `STRONG_MODEL` | Planning and checking run several times per question; the answer is written once |
-| Providers: Ollama, Gemini, OpenAI | Same code runs free on a laptop or on a hosted key |
-| Structured output per provider | Tool calling for Ollama and OpenAI, native schema for Gemini. Measured: under Ollama's schema grammar the 4B model ran to its token cap; with tool calling it wrote a correct plan in about 150 tokens |
+| Providers: Ollama, Groq, Gemini, OpenAI | Same code runs free on a laptop or on a hosted key |
+| Structured output per provider | Tool calling for Ollama, Groq and OpenAI, native schema for Gemini. Measured: under Ollama's schema grammar the 4B model ran to its token cap; with tool calling it wrote a correct plan in about 150 tokens |
 | Prompts are versioned files | `PROMPT_VERSION` is stored in every eval report, so results stay comparable |
 | `$placeholder` templates | Braces in schemas or data can't be mistaken for template fields |
 | Cost recorded per call | Each request and eval case reports its own tokens and dollars |
@@ -288,6 +288,40 @@ advisory still fails CI. Remove them when fixed versions ship:
 
 ## 10. Deployment
 
+There are two ways to run it in public, for different needs.
+
+| | Free demo | Container stack |
+|---|---|---|
+| Runs on | Streamlit Community Cloud, from `hosted/streamlit_app.py` | Any container host (`render.yaml` for Render) |
+| Shape | One process: UI and agent together | UI and API as separate containers |
+| Model | Groq's free plan | Any cloud key, or an Ollama server |
+| Limits enforced by | `DemoGate`: per visit, per day, one at a time | The API: token, rate limit, daily budget |
+| Good for | A portfolio link | Other programs calling `/ask`, or real traffic |
+
+### Free demo
+
+```mermaid
+flowchart LR
+    V([Visitor]) -- HTTPS --> ST["Streamlit Community Cloud<br/>UI + DemoGate + agent + SQLite"]
+    ST --> G1["Groq gpt-oss-120b<br/>plans and checks"]
+    ST --> G2["Groq gpt-oss-20b<br/>writes the answer"]
+    GH["GitHub main"] -- "redeploys on push" --> ST
+```
+
+- **Database:** not in git. It is generated on first start, and the app refuses to serve it if
+  its content hash differs from the data card.
+- **Limits are in the entry point,** so a public deployment can't forget them. The visit limit
+  is a courtesy (reloading resets it). The daily limit and one-at-a-time rule are the real ones.
+- **Model split:** Groq's limits apply per model, so using two doubles the allowance. The larger
+  one plans, because planning is where most eval failures come from.
+- **Key exposure:** the Groq key sits in the same process as the agent, unlike the container
+  stack. The sandbox gets a clean environment and can't open files outside its folder, and the
+  output guard masks key-shaped text. Use a key made only for this demo.
+- **Local stays private:** the root config binds to `localhost`. Only `hosted/.streamlit/`
+  listens beyond the machine.
+
+### Container stack
+
 One Docker image, two containers. The UI holds no model keys.
 
 ```mermaid
@@ -311,7 +345,7 @@ runs on any container host. The owner has to supply two things:
 | Decision | Options |
 |---|---|
 | A model the server can reach | A cloud key **with a monthly cap set at the provider**, or an Ollama server (4B needs about 4 GB of RAM and is slow on CPU) |
-| A host account | Render as configured, or any other container host |
+| A host account | Render's paid plan as configured, or any other container host. Render's free plan (0.1 CPU) is too slow for the sandbox |
 
 **Before it is public:**
 

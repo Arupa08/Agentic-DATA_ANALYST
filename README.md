@@ -243,17 +243,36 @@ model with `docker compose exec ollama ollama pull qwen3:4b-instruct`, and set
 
 ## Deploy
 
-The image runs on any container host with HTTPS (Render, Railway, Fly.io, Hugging Face
-Spaces). It isn't deployed yet, because that needs two choices only the owner can make:
+### Free public demo: Streamlit Community Cloud + Groq
 
-1. **A model the server can reach.** A local Ollama isn't reachable from a host. Use a
-   cloud key (Gemini or OpenAI) **with a monthly spend cap set at the provider**, or an
-   Ollama server you run (expect minutes per question on CPU).
-2. **An account on the host.** [`render.yaml`](render.yaml) describes both services for
-   Render (untested there until someone deploys it). On another host, deploy the image twice:
-   the API with its default command, and the UI with
-   `streamlit run app/views/streamlit_app.py --server.address=0.0.0.0` and `AGENT_API_URL`
-   pointing at the API.
+[`hosted/streamlit_app.py`](hosted/streamlit_app.py) is the same UI with the agent running
+in-process. It builds the demo database on first start and always limits questions (5 per
+visit, 20 a day for everyone, one at a time).
+
+1. Create an API key at [console.groq.com/keys](https://console.groq.com/keys).
+2. At [share.streamlit.io](https://share.streamlit.io), sign in with GitHub, then **Create app**
+   and choose to deploy an existing app. Repository `Arupa08/Agentic-DATA_ANALYST`, branch
+   `main`, main file path `hosted/streamlit_app.py`.
+3. Under **Advanced settings**, pick Python **3.13** and paste this in **Secrets**:
+
+   ```toml
+   GROQ_API_KEY = "your key"
+   ```
+
+4. Deploy. The first start takes a few minutes. The app sleeps after 12 hours without visitors.
+
+The models are `gpt-oss-120b` (plans and checks) and `gpt-oss-20b` (writes the answer). Any
+setting can be changed in Secrets, for example `DEMO_QUESTIONS_PER_DAY = 10`. Groq's published
+limits are 100 requests and 200,000 tokens a day per model, and 8,000 tokens a minute, so a
+question can pause while the minute resets. **The eval results above are for the local 4B
+model; the hosted models haven't been scored yet.**
+
+### Any container host
+
+The Docker image runs on any host with HTTPS. [`render.yaml`](render.yaml) describes both
+services for Render's paid plans (not yet tried there). Its free plan has 0.1 CPU, too slow for
+the sandbox's 10-second limit. Use a cloud model key **with a monthly spend cap set at the
+provider**, since a local Ollama isn't reachable from a host.
 
 Before it is public: set the same `API_ACCESS_TOKEN` on both services (CORS only restrains
 browsers), keep model keys in the host's secret store, set `API_CORS_ORIGINS` to the UI's URL,
@@ -332,5 +351,6 @@ data/            schema, generator, profiler, DATA_CARD (the answer key)
 evals/           frozen cases, held-out set, harness, retrieval eval, reports
 tests/           mirrors app/, plus security/ for malicious inputs
 architecture.md  the design and its tradeoffs
+hosted/          entry point and config for the public demo on Streamlit Community Cloud
 Dockerfile       one image for the API and UI; compose.yaml runs it locally, render.yaml hosts it
 ```

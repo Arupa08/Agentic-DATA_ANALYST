@@ -8,12 +8,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
 
 from app.models.state import SynthesisOutput
 from app.services.agent.config import Settings
 from app.services.agent.graph import Agent
 from app.services.agent.llm import (
+    InvalidModelOutput,
     LangChainLLM,
     RateLimited,
     _rate_limiter,
@@ -266,3 +268,81 @@ def test_prose_reply_becomes_the_answer_only_where_opted_in() -> None:
         llm.structured("strong", Plan, [], run_name="planner")
     with pytest.raises(InvalidModelOutput):
         llm.structured("strong", SynthesisOutput, [], run_name="synthesizer")
+
+
+# ---------------------------------------------------------------- Groq
+
+GROQ: dict[str, Any] = {
+    "_env_file": None,
+    "langsmith_tracing": False,
+    "cheap_model": "groq:openai/gpt-oss-120b",
+    "strong_model": "groq:openai/gpt-oss-20b",
+}
+
+
+def test_groq_needs_its_own_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    with pytest.raises(ValidationError, match="GROQ_API_KEY"):
+        Settings(**GROQ, openai_api_key="sk-t")
+
+
+def test_groq_sends_a_forced_tool_call_to_groq_only() -> None:
+    import json
+
+    import httpx
+
+    seen: list[httpx.Request] = []
+    arguments = json.dumps({"answer": "42", "caveats": []})
+    call = {"id": "c1", "type": "function"}
+    call["function"] = {"name": "SynthesisOutput", "arguments": arguments}  # type: ignore[assignment]
+    message = {"role": "assistant", "content": None, "tool_calls": [call]}
+    reply = {
+        "id": "r",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "openai/gpt-oss-120b",
+        "choices": [{"index": 0, "finish_reason": "tool_calls", "message": message}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=reply)
+
+    settings = Settings(**GROQ, groq_api_key="gsk_test")
+    llm = LangChainLLM(settings)
+    model: Any = llm._models["cheap"]
+    model.client._client._client = httpx.Client(transport=httpx.MockTransport(handler))
+    out = llm.structured("cheap", SynthesisOutput, [HumanMessage("hi")], run_name="t")
+
+    assert out.answer == "42"
+    assert str(seen[0].url) == "https://api.groq.com/openai/v1/chat/completions"
+    assert seen[0].headers["authorization"] == "Bearer gsk_test"
+    body = json.loads(seen[0].content)
+    assert body["model"] == "openai/gpt-oss-120b" and body["reasoning_effort"] == "low"
+    assert body["tool_choice"]["function"]["name"] == "SynthesisOutput"
+    # fields Groq answers with a 400
+    assert not {"logprobs", "logit_bias", "top_logprobs"} & {k for k, v in body.items() if v}
+
+
+@pytest.mark.parametrize(
+    ("provider_error", "raised"),
+    [
+        ("400 {'code': 'tool_use_failed', 'failed_generation': 'DROP'}", InvalidModelOutput),
+        ("413 Request too large, code: rate_limit_exceeded", RateLimited),
+    ],
+)
+def test_groq_errors_are_mapped(provider_error: str, raised: type[Exception]) -> None:
+    class Refusing(_Raising):
+        def invoke(self, *_: Any, **__: Any) -> Any:
+            raise RuntimeError(provider_error)
+
+    llm = LangChainLLM(Settings(**GROQ, groq_api_key="gsk_test"))
+    llm._models["cheap"] = Refusing()  # type: ignore[assignment]
+    with pytest.raises(raised) as exc:
+        llm.structured("cheap", SynthesisOutput, [], run_name="t")
+    assert "DROP" not in str(exc.value)  # the provider's text is not passed on
+
+
+def test_groq_prices_are_known() -> None:
+    assert estimate_cost("openai/gpt-oss-120b", 1_000_000, 1_000_000) == pytest.approx(1.04)

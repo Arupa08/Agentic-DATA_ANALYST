@@ -35,6 +35,10 @@ Tier = Literal["cheap", "strong"]
 PRICING_PER_MTOK: dict[str, tuple[float, float]] = {
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.00),
+    # Groq developer-plan prices (console.groq.com/docs/models, checked 2026-12-31); its free
+    # plan costs $0, so these are notional there
+    "openai/gpt-oss-120b": (0.33, 0.71),
+    "openai/gpt-oss-20b": (0.17, 0.36),
     # Gemini paid-tier list prices (ai.google.dev/gemini-api/docs/pricing, checked 2026-10-30).
     # On the free tier the actual spend is $0; these keep $/query comparable across routings.
     # 3.8/3.6 Flash rise to (1.50, 7.50) on 2027-01-01.
@@ -51,11 +55,14 @@ DEFAULT_STRUCTURED_METHOD: dict[str, Literal["function_calling", "json_schema"]]
     "openai": "function_calling",
     # Gemini's native response schema; Google discourages tool calling for structured output
     "google_genai": "json_schema",
+    "groq": "function_calling",
     # Measured on qwen3:4b-instruct: under Ollama's schema grammar it never closed the SQL
     # string (2,000-token runaways); with tool calling it wrote a correct plan in ~150 tokens.
     "ollama": "function_calling",
 }
 LOCAL_PROVIDERS = frozenset({"ollama"})
+# providers reached through the OpenAI client at their own address
+OPENAI_COMPATIBLE_URLS = {"groq": "https://api.groq.com/openai/v1"}
 
 
 @dataclass(frozen=True)
@@ -186,9 +193,14 @@ def get_model(
     if key_field is None:
         raise ValueError(f"provider {provider!r} needs no key but isn't a local provider")
     api_key = getattr(settings, key_field)
+    if (base_url := OPENAI_COMPATIBLE_URLS.get(provider)) is not None:
+        extra |= {"base_url": base_url, "use_responses_api": False}
+        if "gpt-oss" in model:
+            # reasoning tokens count toward the output cap and the free plan's token limits
+            extra["reasoning_effort"] = "low"
     chat: BaseChatModel = init_chat_model(
         model,
-        model_provider=provider,
+        model_provider="openai" if provider in OPENAI_COMPATIBLE_URLS else provider,
         api_key=api_key.get_secret_value(),
         temperature=0,
         max_tokens=max_tokens,
@@ -223,6 +235,7 @@ _RATE_LIMIT_MARKERS = (
     "resource_exhausted",
     "resourceexhausted",
     "rate limit",
+    "rate_limit",
     "ratelimit",
     "quota",
 )
@@ -307,6 +320,12 @@ class LangChainLLM:
             if is_rate_limit(exc):
                 # generic message: provider errors are never echoed verbatim
                 raise RateLimited(f"{tier} model rate-limited or out of quota") from None
+            if "tool_use_failed" in str(exc):
+                # Groq validates the tool call itself and answers 400: same as output that
+                # fails our own validation, so the caller's retry applies
+                raise InvalidModelOutput(
+                    f"{schema.__name__} output rejected: it did not match the required fields"
+                ) from None
             raise
         parsed = out.get("parsed") if isinstance(out, dict) else None
         error = out.get("parsing_error") if isinstance(out, dict) else "no output"
