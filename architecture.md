@@ -270,7 +270,8 @@ and CPU and memory limits on Linux.
 process, not a container. The access token is one shared secret, not user accounts.
 
 **Open advisories (checked 2026-12-31).** Two locked packages have known flaws with no fixed
-release yet, so pip-audit fails until one ships:
+release yet. The `Makefile` lists their advisory ids as accepted exceptions, so any other
+advisory still fails CI. Remove them when fixed versions ship:
 
 | Package | Flaw | Reachable here? |
 |---|---|---|

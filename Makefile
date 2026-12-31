@@ -45,11 +45,18 @@ format:
 typecheck:
 	uv run mypy
 
+# Advisories with no fixed release (checked 2026-12-31; reasons in architecture.md, section 8).
+# By id, so any new advisory still fails. Remove each one when a fixed version ships.
+#   pillow 13.0.0: CVE-2026-137940    orjson 3.13.0: PYSEC-2026-4403 to 4406
+AUDIT_IGNORE = --ignore-vuln CVE-2026-137940 \
+	--ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+	--ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+
 security:           ## code + dependency security scans (secret scan runs in pre-commit / CI)
 	uv run bandit -q -c pyproject.toml -r app data evals scripts
 	mkdir -p .cache
 	uv export --locked --no-hashes --no-emit-project --format requirements-txt -o .cache/requirements.txt
-	uv run pip-audit --strict -r .cache/requirements.txt
+	uv run pip-audit --strict $(AUDIT_IGNORE) -r .cache/requirements.txt
 
 check: lint typecheck security test   ## everything CI runs
 
